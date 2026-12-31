@@ -29,7 +29,7 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 
@@ -43,7 +43,7 @@
       <a href="#teacher">講師紹介</a>
       <a href="#access">アクセス</a>
       <a href="#faq">よくある質問</a>
-      <a href="#apply">申込みフォーム</a>
+      <a href="#apply" class="nav-apply">申込みフォーム</a>
       <a href="students.html">生徒の皆さまへ</a>
     </nav>
     <div class="header-right">
@@ -72,7 +72,7 @@
         <span class="badge">🎵 マンツーマン</span>
         <span class="badge">👦 子ども(小学生以下)OK</span>
         <span class="badge">🧑 大人の初心者歓迎</span>
-        <span class="badge">📅 日時は相談して決定</span>
+        <span class="badge">📅 空いている日時から選べる</span>
       </div>
     </div>
     <div class="hero-visual">
@@ -219,6 +219,7 @@
       <details><summary>自宅にドラムがなくても練習できますか?</summary><p>できます。練習パッドやスティックだけでできる練習法もレッスンでお伝えします。毎回お渡しするカルテに、家での練習内容も書いてあります。</p></details>
       <details><summary>体験レッスンに持ち物は必要ですか?</summary><p>手ぶらでOKです。スティックは貸出があります。動きやすい服装でお越しください。</p></details>
       <details><summary>レッスンの回数や曜日は決まっていますか?</summary><p>決まっていません。ご希望の頻度・曜日・時間帯をご相談のうえ決めていきます。</p></details>
+      <details><summary>都合が悪くなったら、振替はできますか?</summary><p>はい。レッスン前日の22時までにご連絡いただければ、別の日に振り替えられます。振替の期限は、お休みした月の翌月末までです。前日22時を過ぎたご連絡や当日のお休みは欠席扱いとなり、振替はできません。詳しくは<a href="students.html#rules">振替・キャンセルについて</a>をご覧ください。</p></details>
     </div>
   </div>
 </section>
@@ -227,7 +228,7 @@
 <section id="apply">
   <div class="wrap">
     <h2><span class="en">APPLY</span>体験レッスン申込みフォーム</h2>
-    <p class="lead">下のフォームからもお申込みいただけます。送信後、1〜2日以内にメールで日時のご案内をお送りします。</p>
+    <p class="lead">空いている日時を選んでお申込みください。送信すると仮予約となり、受付メールが届きます。その後1〜2日以内に、講師から確定のご連絡をお送りします。</p>
     <form class="apply-form" id="applyForm" action="https://docs.google.com/forms/d/e/1FAIpQLScFIcnpiwyvXL0GdhoJYhP0kmtNx-HYlUX7y332G9YxX1qqDA/formResponse" method="POST" target="apply_iframe" novalidate>
       <div class="field">
         <label for="f-name">お名前 <span class="req">必須</span></label>
@@ -355,8 +356,13 @@
     const DUR = { '大人コース(60分)': 60, '子どもコース(30分・小学生以下)': 30, 'まだ決めていない': 60 };
     let cfg = { open: 10, close: 21, step: 30, leadDays: 2, rangeDays: 90 };
     let busy = [], apiOk = false, submitted = false;
-    const today = new Date(); today.setHours(0,0,0,0);
-    let maxDay = new Date(today); maxDay.setDate(maxDay.getDate() + cfg.rangeDays);
+    // 日付と時刻は、見ている人の端末の時差に関係なく日本時間で扱う
+    const nowJst = new Date(Date.now() + 9*3600000);
+    const today = new Date(nowJst.getUTCFullYear(), nowJst.getUTCMonth(), nowJst.getUTCDate());
+    const jstMs = (day, h, m) => Date.UTC(day.getFullYear(), day.getMonth(), day.getDate(), h - 9, m || 0);
+    // 予約APIが返す埋まり時間は「今日から rangeDays 日分」なので、最終日はその前日まで
+    const lastDay = () => { const d = new Date(today); d.setDate(d.getDate() + cfg.rangeDays - 1); return d; };
+    let maxDay = lastDay();
     let view = new Date(today.getFullYear(), today.getMonth(), 1);
     let selectedDay = null, picked = null; // picked = {day, time}
     const label = d => (d.getMonth()+1)+'/'+d.getDate()+'('+WD[d.getDay()]+')';
@@ -367,18 +373,25 @@
     const curDur = () => DUR[curCourse()] || 60;
     const endLabel = (time, dur) => { const [h,m] = time.split(':').map(Number); const t = h*60+m+dur; return Math.floor(t/60)+':'+pad(t%60); };
 
-    function slotStart(day, time){ const [h,m] = time.split(':').map(Number); const d = new Date(day); d.setHours(h, m, 0, 0); return d; }
+    function slotStart(day, time){ const [h,m] = time.split(':').map(Number); return jstMs(day, h, m); }
     function timesOfDay(){ const out = []; for (let h = cfg.open; h < cfg.close; h++) for (let m = 0; m < 60; m += cfg.step) out.push(h+':'+pad(m)); return out; }
     function isFree(day, time, dur){
-      const st = slotStart(day, time).getTime(), en = st + dur*60000;
-      const closeAt = new Date(day); closeAt.setHours(cfg.close, 0, 0, 0);
-      if (en > closeAt.getTime()) return false;
-      if (!apiOk) return true; // API未接続時は「候補」として全て選べる
+      const st = slotStart(day, time), en = st + dur*60000;
+      if (en > jstMs(day, cfg.close)) return false;
       const earliest = new Date(today); earliest.setDate(earliest.getDate() + cfg.leadDays);
-      if (st < earliest.getTime()) return false;
+      if (st < jstMs(earliest, 0)) return false; // 締切(前々日まで)はAPI未接続時も守る
+      if (!apiOk) return true; // API未接続時は「候補」として選べる
       return !busy.some(b => b[0] < en && st < b[1]);
     }
     function dayHasFree(day){ const dur = curDur(); return timesOfDay().some(t => isFree(day, t, dur)); }
+
+    // 今月に空きが無いとき(月末など)は、空きのある最初の月を開く。日にちを選んだ後は動かさない
+    function showFirstFreeMonth(){
+      if (selectedDay || picked) return;
+      for (const d = new Date(today); d <= maxDay; d.setDate(d.getDate() + 1)) {
+        if (dayHasFree(d)) { view = new Date(d.getFullYear(), d.getMonth(), 1); return; }
+      }
+    }
 
     function renderCal(){
       calTitle.textContent = view.getFullYear()+'年 '+(view.getMonth()+1)+'月';
@@ -394,7 +407,7 @@
         if (out || !dayHasFree(day)) { b.disabled = true; if (!out && apiOk) b.classList.add('full'); }
         if (sameDay(day, selectedDay)) b.classList.add('selected');
         if (picked && sameDay(picked.day, day)) b.classList.add('has');
-        b.addEventListener('click', () => { selectedDay = day; renderCal(); renderSlots(); });
+        b.addEventListener('click', () => { selectedDay = day; renderCal(); renderSlots(); slots.scrollIntoView({behavior:'smooth', block:'nearest'}); });
         calDays.appendChild(b);
       }
       document.getElementById('calPrev').disabled = view <= new Date(today.getFullYear(), today.getMonth(), 1);
@@ -411,7 +424,6 @@
         b.addEventListener('click', () => { picked = (picked && sameDay(picked.day, selectedDay) && picked.time === t) ? null : { day: selectedDay, time: t }; renderPicked(); renderCal(); renderSlots(); });
         slotGrid.appendChild(b);
       });
-      slots.scrollIntoView({behavior:'smooth', block:'nearest'});
     }
     function renderPicked(){
       pickedEmpty.hidden = !!picked; pickedOne.hidden = !picked;
@@ -433,11 +445,11 @@
       fetch(BOOKING_API_URL, { method: 'GET', redirect: 'follow' }).then(r => r.json()).then(j => {
         if (!j.ok) throw new Error(j.error || 'ng');
         busy = j.busy || []; Object.assign(cfg, j.config || {}); if (j.config && j.config.durations) Object.assign(DUR, j.config.durations);
-        maxDay = new Date(today); maxDay.setDate(maxDay.getDate() + cfg.rangeDays);
-        apiOk = true; setStatus('', ''); document.getElementById('cal').classList.remove('is-loading'); renderCal(); renderSlots(); renderPicked();
+        maxDay = lastDay();
+        apiOk = true; setStatus('', ''); document.getElementById('cal').classList.remove('is-loading'); showFirstFreeMonth(); renderCal(); renderSlots(); renderPicked();
         document.getElementById('dtHint').textContent = '講師のカレンダーと連動した空き枠です。日にちを選び、開始時刻をタップしてください(前々日まで受付・10:00〜21:00)。';
       }).catch(() => {
-        apiOk = false; setStatus('空き状況を取得できませんでした。ご希望の日時を候補として送信いただければ、折り返し調整します。', 'warn'); document.getElementById('cal').classList.remove('is-loading'); renderCal(); renderSlots();
+        apiOk = false; setStatus('空き状況を取得できませんでした。ご希望の日時を候補として送信いただければ、折り返し調整します。', 'warn'); document.getElementById('cal').classList.remove('is-loading'); showFirstFreeMonth(); renderCal(); renderSlots();
       });
     }
 
@@ -458,8 +470,8 @@
         submitted = true; btn.disabled = true; btn.textContent = '送信中…'; return; // 通常のフォーム送信(iframe)
       }
       e.preventDefault(); btn.disabled = true; btn.textContent = '予約を確認しています…';
-      const st = slotStart(picked.day, picked.time);
-      const isoJst = st.getFullYear()+'-'+pad(st.getMonth()+1)+'-'+pad(st.getDate())+'T'+pad(st.getHours())+':'+pad(st.getMinutes())+':00+09:00';
+      const [ph, pm] = picked.time.split(':').map(Number), pd = picked.day;
+      const isoJst = pd.getFullYear()+'-'+pad(pd.getMonth()+1)+'-'+pad(pd.getDate())+'T'+pad(ph)+':'+pad(pm)+':00+09:00';
       const payload = {
         name: form.querySelector('#f-name').value.trim(), email: form.querySelector('#f-email').value.trim(), tel: form.querySelector('#f-tel').value.trim(),
         course: curCourse(), exp: (form.querySelector('input[name="entry.497837811"]:checked')||{}).value || '',
@@ -472,6 +484,7 @@
             form.hidden = true; done.hidden = false; done.scrollIntoView({behavior:'smooth', block:'center'});
           } else {
             const msg = { slot_taken: '申し訳ありません、その時間はたった今埋まってしまいました。別の時間をお選びください。', too_soon: '当日・前日のご予約は受け付けできません。2日後以降の日をお選びください。',
+                          too_far: '受付期間より先の日付です。もう少し近い日をお選びください。', missing: '未入力の必須項目があります。ご確認ください。',
                           outside_hours: '受付時間外です。10:00〜21:00の間でお選びください。', bad_email: 'メールアドレスの形式をご確認ください。' }[j.error] || '送信に失敗しました。時間をおいて再度お試しいただくか、メールでご連絡ください。';
             err.textContent = msg; err.hidden = false; btn.disabled = false; btn.textContent = 'この内容で申し込む';
             if (j.error === 'slot_taken') { picked = null; renderPicked(); fetch(BOOKING_API_URL).then(r=>r.json()).then(k=>{ if(k.ok){ busy = k.busy||[]; renderCal(); renderSlots(); } }); }
